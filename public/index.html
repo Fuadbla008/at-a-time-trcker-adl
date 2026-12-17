@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>VTS Vehicle Tracker</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f1f5f9; color: #1e293b; }
+
+  .layout { display: flex; height: 100vh; }
+
+  .sidebar {
+    width: 400px; background: #fff; padding: 20px;
+    overflow-y: auto; box-shadow: 2px 0 12px rgba(0,0,0,.06);
+    display: flex; flex-direction: column; gap: 14px;
+  }
+
+  .map-wrap { flex: 1; position: relative; }
+  #map { width: 100%; height: 100%; }
+
+  h1 { font-size: 18px; font-weight: 700; color: #0f172a; }
+  .subtitle { font-size: 12px; color: #64748b; margin-top: -8px; }
+
+  label { font-size: 12px; font-weight: 600; color: #475569; margin-bottom: -6px; }
+
+  textarea, input[type="datetime-local"] {
+    width: 100%; padding: 10px; border: 1px solid #cbd5e1;
+    border-radius: 8px; font-size: 13px; font-family: inherit;
+    background: #f8fafc; transition: all .15s;
+  }
+  textarea:focus, input:focus { outline: none; border-color: #3b82f6; background: #fff; }
+  textarea { height: 200px; resize: vertical; font-family: monospace; font-size: 12px; }
+
+  button {
+    padding: 12px 16px; background: #2563eb; color: #fff;
+    border: none; border-radius: 8px; font-size: 14px; font-weight: 600;
+    cursor: pointer; transition: background .15s;
+  }
+  button:hover:not(:disabled) { background: #1d4ed8; }
+  button:disabled { background: #94a3b8; cursor: not-allowed; }
+
+  .progress {
+    background: #f8fafc; border: 1px solid #e2e8f0;
+    border-radius: 8px; padding: 12px; font-size: 12px; display: none;
+  }
+  .progress-bar {
+    height: 6px; background: #e2e8f0; border-radius: 3px;
+    overflow: hidden; margin-top: 8px;
+  }
+  .progress-fill {
+    height: 100%; background: linear-gradient(90deg, #3b82f6, #2563eb);
+    width: 0%; transition: width .3s;
+  }
+
+  .summary {
+    background: #f8fafc; border: 1px solid #e2e8f0;
+    border-radius: 8px; padding: 12px; font-size: 12px;
+    display: none; gap: 6px;
+  }
+  .summary-row { display: flex; justify-content: space-between; padding: 2px 0; }
+  .summary-row strong { font-weight: 600; }
+  .c-green { color: #16a34a; }
+  .c-blue  { color: #2563eb; }
+  .c-red   { color: #dc2626; }
+
+  .results {
+    flex: 1; overflow-y: auto; border-top: 1px solid #e2e8f0;
+    padding-top: 12px; display: none;
+  }
+  .result-item {
+    padding: 8px 10px; border-radius: 6px; margin-bottom: 6px;
+    background: #f8fafc; font-size: 12px; border-left: 3px solid #cbd5e1;
+  }
+  .result-item.running { border-left-color: #16a34a; }
+  .result-item.parked  { border-left-color: #2563eb; }
+  .result-item.missing { border-left-color: #dc2626; background: #fef2f2; }
+
+  .legend {
+    position: absolute; bottom: 20px; right: 20px; background: #fff;
+    padding: 12px 16px; border-radius: 10px; font-size: 12px; z-index: 1000;
+    box-shadow: 0 4px 16px rgba(0,0,0,.12);
+  }
+  .legend-item { display: flex; align-items: center; margin: 5px 0; }
+  .dot {
+    width: 12px; height: 12px; border-radius: 50%;
+    margin-right: 8px; border: 2px solid #fff;
+    box-shadow: 0 1px 3px rgba(0,0,0,.25);
+  }
+
+  .spinner {
+    display: inline-block; width: 14px; height: 14px;
+    border: 2px solid #fff; border-top-color: transparent;
+    border-radius: 50%; animation: spin .8s linear infinite;
+    margin-right: 6px; vertical-align: middle;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .header-bar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 12px 16px; background: #fff;
+    border-bottom: 1px solid #e2e8f0;
+    position: absolute; top: 0; left: 0; right: 0; z-index: 999;
+    box-shadow: 0 2px 8px rgba(0,0,0,.04);
+  }
+  .header-bar h2 { font-size: 14px; font-weight: 600; color: #0f172a; }
+  .time-badge {
+    margin-left: auto; font-size: 12px; color: #64748b;
+    background: #f1f5f9; padding: 4px 10px; border-radius: 6px;
+  }
+</style>
+</head>
+<body>
+
+<div class="layout">
+  <aside class="sidebar">
+    <div>
+      <h1>🚗 VTS Vehicle Tracker</h1>
+      <p class="subtitle">Multiple vehicles at one specific time</p>
+    </div>
+
+    <label for="vehicles">Vehicle IDs (one per line)</label>
+    <textarea id="vehicles" spellcheck="false">DHM-AU-11-6446
+DHM-MA-11-8443
+DHM-MA-11-9387
+DHM-MA-11-9425
+DHM-MA-11-8797
+DHM-MA-11-9537
+DHM-MA-12-5535
+DHM-AU-11-6457</textarea>
+
+    <label for="time">Specific Time (local, Asia/Dhaka)</label>
+    <input type="datetime-local" id="time" step="1" />
+
+    <button id="submitBtn">🔍 Get Locations</button>
+
+    <div class="progress" id="progress">
+      <div id="progressText">Preparing...</div>
+      <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+    </div>
+
+    <div class="summary" id="summary"></div>
+
+    <div class="results" id="results"></div>
+  </aside>
+
+  <main class="map-wrap">
+    <div class="header-bar">
+      <h2>📍 Map View</h2>
+      <span class="time-badge" id="timeBadge">—</span>
+    </div>
+    <div id="map"></div>
+    <div class="legend">
+      <div class="legend-item"><span class="dot" style="background:#16a34a;"></span>Running</div>
+      <div class="legend-item"><span class="dot" style="background:#2563eb;"></span>Parked</div>
+      <div class="legend-item"><span class="dot" style="background:#dc2626;"></span>Not Found</div>
+    </div>
+  </main>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script>
+// ===== Set default time = now =====
+const timeInput = document.getElementById('time');
+const now = new Date();
+now.setSeconds(0, 0);
+const p2 = n => String(n).padStart(2, '0');
+timeInput.value = `${now.getFullYear()}-${p2(now.getMonth()+1)}-${p2(now.getDate())}T${p2(now.getHours())}:${p2(now.getMinutes())}:00`;
+
+// ===== Map init =====
+const map = L.map('map').setView([23.8103, 90.4125], 7);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© OpenStreetMap contributors',
+  maxZoom: 19
+}).addTo(map);
+
+const cluster = L.markerClusterGroup({ chunkedLoading: true, maxClusterRadius: 60 });
+map.addLayer(cluster);
+
+function makeIcon(color) {
+  return L.divIcon({
+    className: '',
+    html: `<div style="background:${color};width:16px;height:16px;border-radius:50%;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);"></div>`,
+    iconSize: [16, 16],
+    iconAnchor: [8, 8],
+    popupAnchor: [0, -8]
+  });
+}
+
+const COLORS = { running: '#16a34a', parked: '#2563eb', unknown: '#94a3b8' };
+
+// ===== Helpers =====
+function parseTimeStr(str) {
+  const [datePart, timePart = '00:00:00'] = str.trim().split(' ');
+  const [y, m, d] = datePart.split('-').map(Number);
+  const [hh, mm, ss] = timePart.split(':').map(Number);
+  return new Date(y, m - 1, d, hh || 0, mm || 0, ss || 0);
+}
+
+// ===== UI Updates =====
+const $ = id => document.getElementById(id);
+
+function setProgress(text, pct) {
+  $('progress').style.display = 'block';
+  $('progressText').textContent = text;
+  $('progressFill').style.width = pct + '%';
+}
+
+function hideProgress() { $('progress').style.display = 'none'; }
+
+function renderSummary(s) {
+  const el = $('summary');
+  el.style.display = 'grid';
+  el.innerHTML = `
+    <div class="summary-row"><span>Total</span><strong>${s.total}</strong></div>
+    <div class="summary-row"><span>Found</span><strong class="c-green">${s.found}</strong></div>
+    <div class="summary-row"><span>Running</span><strong class="c-green">${s.running}</strong></div>
+    <div class="summary-row"><span>Parked</span><strong class="c-blue">${s.parked}</strong></div>
+    <div class="summary-row"><span>Not Found</span><strong class="c-red">${s.notFound}</strong></div>
+  `;
+}
+
+function renderResults(results) {
+  const el = $('results');
+  el.style.display = 'block';
+  el.innerHTML = results.map(r => {
+    if (r.found) {
+      const cls = r.status;
+      return `<div class="result-item ${cls}">
+        <strong>${r.vehicle}</strong><br>
+        <span style="color:${COLORS[cls]}">● ${r.status}</span>
+        · ${r.gpsTime || '—'}<br>
+        📍 ${r.lat.toFixed(6)}, ${r.lng.toFixed(6)}<br>
+        ${r.speed != null ? `⚡ ${r.speed} (raw)` : ''}
+      </div>`;
+    }
+    return `<div class="result-item missing">
+      <strong>${r.vehicle}</strong><br>
+      ❌ ${r.error || 'Not found'}
+    </div>`;
+  }).join('');
+}
+
+function renderMap(results) {
+  cluster.clearLayers();
+  const bounds = [];
+  let shown = 0;
+
+  for (const r of results) {
+    if (!r.found || r.lat == null || r.lng == null) continue;
+    const color = COLORS[r.status] || COLORS.unknown;
+    const marker = L.marker([r.lat, r.lng], { icon: makeIcon(color) });
+    marker.bindPopup(`
+      <div style="font-family:inherit;min-width:180px;">
+        <strong style="font-size:13px;">${r.vehicle}</strong><br>
+        <small style="color:#64748b;">${r.deviceId || ''}</small><br>
+        <hr style="margin:4px 0;border:none;border-top:1px solid #e2e8f0;">
+        <span style="color:${color};font-weight:600;">● ${r.status.toUpperCase()}</span><br>
+        🕐 ${r.gpsTime || '—'}<br>
+        📍 ${r.lat.toFixed(6)}, ${r.lng.toFixed(6)}<br>
+        ${r.speed != null ? `⚡ Speed: ${r.speed}` : ''}
+      </div>
+    `);
+    cluster.addLayer(marker);
+    bounds.push([r.lat, r.lng]);
+    shown++;
+  }
+
+  if (bounds.length > 0) {
+    map.fitBounds(bounds, { padding: [60, 60], maxZoom: 15 });
+  }
+  return shown;
+}
+
+// ===== Streaming Request =====
+async function streamTrack(vehicles, time) {
+  const res = await fetch('/api/track-stream', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ vehicles, time })
+  });
+
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    let idx;
+    while ((idx = buffer.indexOf('\n\n')) !== -1) {
+      const chunk = buffer.slice(0, idx);
+      buffer = buffer.slice(idx + 2);
+      if (chunk.startsWith('data: ')) {
+        try {
+          handleEvent(JSON.parse(chunk.slice(6)));
+        } catch (e) {
+          console.warn('Bad event:', chunk);
+        }
+      }
+    }
+  }
+}
+
+function handleEvent(ev) {
+  if (ev.type === 'progress') {
+    if (ev.stage === 'login') {
+      setProgress('🔐 Logging in...', 5);
+    } else if (ev.stage === 'devices') {
+      const pct = 5 + (ev.current / ev.total) * 25;
+      setProgress(`📇 Getting device IDs: ${ev.current}/${ev.total}`, pct);
+    } else if (ev.stage === 'tracks') {
+      const pct = 30 + (ev.current / ev.total) * 65;
+      setProgress(`🛰️ Fetching track points: ${ev.current}/${ev.total}`, pct);
+    }
+  } else if (ev.type === 'complete') {
+    setProgress('✅ Done!', 100);
+    const { results, summary, targetTime } = ev.data;
+
+    $('timeBadge').textContent = targetTime;
+    renderSummary(summary);
+    renderResults(results);
+    const shown = renderMap(results);
+
+    if (shown === 0) {
+      $('timeBadge').textContent += ' (no points)';
+    }
+    setTimeout(hideProgress, 800);
+  } else if (ev.type === 'error') {
+    hideProgress();
+    alert('❌ Error: ' + ev.message);
+  }
+}
+
+// ===== Submit =====
+$('submitBtn').addEventListener('click', async () => {
+  const vehiclesText = $('vehicles').value;
+  const timeValue = timeInput.value;
+
+  if (!vehiclesText.trim()) return alert('Please enter vehicle IDs');
+  if (!timeValue) return alert('Please select a time');
+
+  const vehicles = vehiclesText.split('\n').map(v => v.trim()).filter(Boolean);
+  const timeStr = (timeValue.length === 16 ? timeValue + ':00' : timeValue)
+    .replace('T', ' ');
+
+  $('submitBtn').disabled = true;
+  $('submitBtn').innerHTML = '<span class="spinner"></span>Processing...';
+
+  setProgress('🚀 Starting...', 2);
+
+  try {
+    await streamTrack(vehicles, timeStr);
+  } catch (e) {
+    hideProgress();
+    alert('Request failed: ' + e.message);
+  } finally {
+    $('submitBtn').disabled = false;
+    $('submitBtn').innerHTML = '🔍 Get Locations';
+  }
+});
+</script>
+
+</body>
+</html>
